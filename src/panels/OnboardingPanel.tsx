@@ -1,6 +1,5 @@
 import React, {useRef, useState} from 'react';
 import {
-  Dimensions,
   FlatList,
   Image,
   ImageBackground,
@@ -24,9 +23,6 @@ import {useOnboardingGate} from '../state/OnboardingGateContext';
 import {RootStackParams} from '../routing/RouteTypes';
 
 type Nav = NativeStackNavigationProp<RootStackParams, 'Onboarding'>;
-
-const {height: BASE_H} = Dimensions.get('window');
-const COMPACT = BASE_H < 720;
 
 export const OnboardingPanel: React.FC = () => {
   const navigation = useNavigation<Nav>();
@@ -261,5 +257,3 @@ const styles = StyleSheet.create({
     paddingHorizontal: screen.padding,
   },
 });
-
-void COMPACT;

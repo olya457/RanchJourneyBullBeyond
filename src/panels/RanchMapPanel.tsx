@@ -25,6 +25,8 @@ import {RootStackParams} from '../routing/RouteTypes';
 
 type Nav = NativeStackNavigationProp<RootStackParams>;
 
+const IS_IOS = Platform.OS === 'ios';
+
 const INITIAL_REGION: Region = {
   latitude: 30,
   longitude: 10,
@@ -35,6 +37,9 @@ const INITIAL_REGION: Region = {
 const {height: SH} = Dimensions.get('window');
 const MAP_HEIGHT = Math.max(280, Math.round(SH * 0.4));
 
+const projectLat = (lat: number) => ((90 - lat) / 180) * 0.7 + 0.12;
+const projectLng = (lng: number) => (lng + 180) / 360;
+
 export const RanchMapPanel: React.FC = () => {
   const navigation = useNavigation<Nav>();
   const mapRef = useRef<MapView>(null);
@@ -44,7 +49,9 @@ export const RanchMapPanel: React.FC = () => {
 
   const animateTo = (r: Region) => {
     regionRef.current = r;
-    mapRef.current?.animateToRegion(r, 300);
+    if (IS_IOS) {
+      mapRef.current?.animateToRegion(r, 300);
+    }
   };
 
   const zoomIn = () => {
@@ -104,38 +111,85 @@ export const RanchMapPanel: React.FC = () => {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}>
         <View style={[styles.mapWrap, {height: MAP_HEIGHT}]}>
-          <MapView
-            ref={mapRef}
-            style={StyleSheet.absoluteFillObject}
-            initialRegion={INITIAL_REGION}
-            onRegionChangeComplete={r => {
-              regionRef.current = r;
-            }}
-            showsPointsOfInterest={false}
-            showsBuildings={false}
-            showsTraffic={false}
-            mapType={Platform.OS === 'ios' ? 'mutedStandard' : 'standard'}>
-            {locationsRegistry.map(loc => (
-              <Marker
-                key={loc.id}
-                coordinate={{latitude: loc.latitude, longitude: loc.longitude}}
-                onPress={() => focus(loc.id)}>
+          {IS_IOS ? (
+            <MapView
+              ref={mapRef}
+              style={StyleSheet.absoluteFillObject}
+              initialRegion={INITIAL_REGION}
+              onRegionChangeComplete={r => {
+                regionRef.current = r;
+              }}
+              showsPointsOfInterest={false}
+              showsBuildings={false}
+              showsTraffic={false}
+              mapType="mutedStandard">
+              {locationsRegistry.map(loc => (
+                <Marker
+                  key={loc.id}
+                  coordinate={{
+                    latitude: loc.latitude,
+                    longitude: loc.longitude,
+                  }}
+                  onPress={() => focus(loc.id)}>
+                  <View
+                    style={[
+                      styles.pin,
+                      selectedId === loc.id && styles.pinActive,
+                    ]}>
+                    <Text style={styles.pinEmoji}>📍</Text>
+                  </View>
+                </Marker>
+              ))}
+            </MapView>
+          ) : (
+            <View style={styles.flatMap}>
+              {Array.from({length: 5}).map((_, i) => (
                 <View
+                  key={`fh-${i}`}
                   style={[
-                    styles.pin,
-                    selectedId === loc.id && styles.pinActive,
-                  ]}>
-                  <Text style={styles.pinEmoji}>📍</Text>
-                </View>
-              </Marker>
-            ))}
-          </MapView>
+                    styles.gridLineH,
+                    {top: `${((i + 1) * 100) / 6}%`},
+                  ]}
+                />
+              ))}
+              {Array.from({length: 8}).map((_, i) => (
+                <View
+                  key={`fv-${i}`}
+                  style={[
+                    styles.gridLineV,
+                    {left: `${((i + 1) * 100) / 9}%`},
+                  ]}
+                />
+              ))}
+              {locationsRegistry.map(loc => {
+                const left = projectLng(loc.longitude) * 100;
+                const top = projectLat(loc.latitude) * 100;
+                const isActive = selectedId === loc.id;
+                return (
+                  <Pressable
+                    key={loc.id}
+                    onPress={() => focus(loc.id)}
+                    hitSlop={8}
+                    style={[
+                      styles.flatPin,
+                      {left: `${left}%`, top: `${top}%`},
+                      isActive && styles.flatPinActive,
+                    ]}>
+                    <Text style={styles.flatPinEmoji}>📍</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
           <View style={styles.controls} pointerEvents="box-none">
-            {[
-              {icon: '＋', onPress: zoomIn},
-              {icon: '−', onPress: zoomOut},
-              {icon: '🧭', onPress: reset},
-            ].map((b, i) => (
+            {(IS_IOS
+              ? [
+                  {icon: '＋', onPress: zoomIn},
+                  {icon: '−', onPress: zoomOut},
+                  {icon: '🧭', onPress: reset},
+                ]
+              : [{icon: '🧭', onPress: reset}]
+            ).map((b, i) => (
               <Pressable
                 key={i}
                 onPress={b.onPress}
@@ -238,6 +292,54 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: palette.rim,
     backgroundColor: palette.surfaceSoft,
+  },
+  flatMap: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#13163C',
+    overflow: 'hidden',
+  },
+  gridLineH: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(180, 190, 240, 0.08)',
+  },
+  gridLineV: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(180, 190, 240, 0.08)',
+  },
+  flatPin: {
+    position: 'absolute',
+    width: 32,
+    height: 36,
+    marginLeft: -16,
+    marginTop: -18,
+    borderRadius: rounding.pill,
+    backgroundColor: palette.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  flatPinActive: {
+    width: 38,
+    height: 44,
+    marginLeft: -19,
+    marginTop: -22,
+    backgroundColor: palette.accentGlow,
+    borderColor: palette.accent,
+    shadowColor: palette.accent,
+    shadowOpacity: 0.7,
+    shadowRadius: 10,
+    shadowOffset: {width: 0, height: 0},
+    elevation: 8,
+  },
+  flatPinEmoji: {
+    fontSize: 14,
   },
   pin: {
     width: 30,

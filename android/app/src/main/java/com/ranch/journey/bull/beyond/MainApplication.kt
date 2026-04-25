@@ -1,4 +1,4 @@
-package com.ranchjourneybullbeyond
+package com.ranch.journey.bull.beyond
 
 import android.app.Application
 import com.facebook.react.PackageList
