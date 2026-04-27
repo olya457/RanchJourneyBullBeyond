@@ -11,7 +11,12 @@ import {
   Text,
   View,
 } from 'react-native';
-import MapView, {Marker, Region} from 'react-native-maps';
+import MapView, {
+  Camera,
+  Marker,
+  PROVIDER_GOOGLE,
+  Region,
+} from 'react-native-maps';
 import {useNavigation} from '@react-navigation/native';
 import {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {ScreenFrame} from '../widgets/ScreenFrame';
@@ -26,6 +31,7 @@ import {RootStackParams} from '../routing/RouteTypes';
 type Nav = NativeStackNavigationProp<RootStackParams>;
 
 const IS_IOS = Platform.OS === 'ios';
+const MAP_PROVIDER = IS_IOS ? undefined : PROVIDER_GOOGLE;
 
 const INITIAL_REGION: Region = {
   latitude: 30,
@@ -34,24 +40,45 @@ const INITIAL_REGION: Region = {
   longitudeDelta: 120,
 };
 
+const INITIAL_CAMERA: Camera = {
+  center: {
+    latitude: INITIAL_REGION.latitude,
+    longitude: INITIAL_REGION.longitude,
+  },
+  heading: 0,
+  pitch: 0,
+  zoom: 1,
+};
+
 const {height: SH} = Dimensions.get('window');
 const MAP_HEIGHT = Math.max(280, Math.round(SH * 0.4));
-
-const projectLat = (lat: number) => ((90 - lat) / 180) * 0.7 + 0.12;
-const projectLng = (lng: number) => (lng + 180) / 360;
 
 export const RanchMapPanel: React.FC = () => {
   const navigation = useNavigation<Nav>();
   const mapRef = useRef<MapView>(null);
+  const mapReadyRef = useRef(false);
+  const mapLayoutReadyRef = useRef(false);
+  const pendingRegionRef = useRef<Region | null>(null);
   const regionRef = useRef<Region>(INITIAL_REGION);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = locationsRegistry.find(l => l.id === selectedId) ?? null;
 
+  const flushPendingRegion = () => {
+    if (
+      !mapReadyRef.current ||
+      !mapLayoutReadyRef.current ||
+      !pendingRegionRef.current
+    ) {
+      return;
+    }
+    mapRef.current?.animateToRegion(pendingRegionRef.current, 300);
+    pendingRegionRef.current = null;
+  };
+
   const animateTo = (r: Region) => {
     regionRef.current = r;
-    if (IS_IOS) {
-      mapRef.current?.animateToRegion(r, 300);
-    }
+    pendingRegionRef.current = r;
+    flushPendingRegion();
   };
 
   const zoomIn = () => {
@@ -111,92 +138,56 @@ export const RanchMapPanel: React.FC = () => {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}>
         <View style={[styles.mapWrap, {height: MAP_HEIGHT}]}>
-          {IS_IOS ? (
-            <MapView
-              ref={mapRef}
-              style={StyleSheet.absoluteFillObject}
-              initialRegion={INITIAL_REGION}
-              onRegionChangeComplete={r => {
-                regionRef.current = r;
-              }}
-              showsPointsOfInterest={false}
-              showsBuildings={false}
-              showsTraffic={false}
-              mapType="mutedStandard">
-              {locationsRegistry.map(loc => (
-                <Marker
-                  key={loc.id}
-                  coordinate={{
-                    latitude: loc.latitude,
-                    longitude: loc.longitude,
-                  }}
-                  onPress={() => focus(loc.id)}>
-                  <View
-                    style={[
-                      styles.pin,
-                      selectedId === loc.id && styles.pinActive,
-                    ]}>
-                    <Text style={styles.pinEmoji}>📍</Text>
-                  </View>
-                </Marker>
-              ))}
-            </MapView>
-          ) : (
-            <View style={styles.flatMap}>
-              {Array.from({length: 5}).map((_, i) => (
-                <View
-                  key={`fh-${i}`}
-                  style={[
-                    styles.gridLineH,
-                    {top: `${((i + 1) * 100) / 6}%`},
-                  ]}
-                />
-              ))}
-              {Array.from({length: 8}).map((_, i) => (
-                <View
-                  key={`fv-${i}`}
-                  style={[
-                    styles.gridLineV,
-                    {left: `${((i + 1) * 100) / 9}%`},
-                  ]}
-                />
-              ))}
-              {locationsRegistry.map(loc => {
-                const left = projectLng(loc.longitude) * 100;
-                const top = projectLat(loc.latitude) * 100;
-                const isActive = selectedId === loc.id;
-                return (
-                  <Pressable
-                    key={loc.id}
-                    onPress={() => focus(loc.id)}
-                    hitSlop={8}
-                    style={[
-                      styles.flatPin,
-                      {left: `${left}%`, top: `${top}%`},
-                      isActive && styles.flatPinActive,
-                    ]}>
-                    <Text style={styles.flatPinEmoji}>📍</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
+          <MapView
+            ref={mapRef}
+            provider={MAP_PROVIDER}
+            style={StyleSheet.absoluteFillObject}
+            initialRegion={IS_IOS ? INITIAL_REGION : undefined}
+            initialCamera={IS_IOS ? undefined : INITIAL_CAMERA}
+            onMapReady={() => {
+              mapReadyRef.current = true;
+              flushPendingRegion();
+            }}
+            onLayout={event => {
+              const {width, height} = event.nativeEvent.layout;
+              mapLayoutReadyRef.current = width > 0 && height > 0;
+              flushPendingRegion();
+            }}
+            onRegionChangeComplete={r => {
+              regionRef.current = r;
+            }}
+            showsPointsOfInterest={false}
+            showsBuildings={false}
+            showsTraffic={false}
+            mapType="standard">
+            {locationsRegistry.map(loc => (
+              <Marker
+                key={loc.id}
+                coordinate={{
+                  latitude: loc.latitude,
+                  longitude: loc.longitude,
+                }}
+                pinColor={selectedId === loc.id ? palette.warn : palette.accent}
+                title={loc.name}
+                description={loc.country}
+                tracksViewChanges={false}
+                onPress={() => focus(loc.id)}
+              />
+            ))}
+          </MapView>
           <View style={styles.controls} pointerEvents="box-none">
-            {(IS_IOS
-              ? [
-                  {icon: '＋', onPress: zoomIn},
-                  {icon: '−', onPress: zoomOut},
-                  {icon: '🧭', onPress: reset},
-                ]
-              : [{icon: '🧭', onPress: reset}]
-            ).map((b, i) => (
+            {[
+              {icon: '＋', onPress: zoomIn},
+              {icon: '−', onPress: zoomOut},
+              {icon: '🧭', onPress: reset},
+            ].map((b, i) => (
               <Pressable
                 key={i}
                 onPress={b.onPress}
                 hitSlop={8}
                 style={({pressed}) => [
                   styles.controlBtn,
-                  pressed && {opacity: 0.8, transform: [{scale: 0.95}]},
+                  pressed && styles.controlPressed,
                 ]}>
                 <Text style={styles.controlText}>{b.icon}</Text>
               </Pressable>
@@ -207,14 +198,12 @@ export const RanchMapPanel: React.FC = () => {
         {selected ? (
           <View style={styles.selectedCard}>
             <Image source={selected.image} style={styles.selectedImg} />
-            <View style={{flex: 1}}>
+            <View style={styles.selectedContent}>
               <View style={styles.selectedTop}>
                 <Text style={styles.selectedTitle} numberOfLines={1}>
                   {selected.name}
                 </Text>
-                <Pressable
-                  onPress={() => setSelectedId(null)}
-                  hitSlop={8}>
+                <Pressable onPress={() => setSelectedId(null)} hitSlop={8}>
                   <Text style={styles.close}>✕</Text>
                 </Pressable>
               </View>
@@ -227,7 +216,7 @@ export const RanchMapPanel: React.FC = () => {
                   label="Get Route"
                   leading="➤"
                   onPress={openRoute}
-                  style={{flex: 1}}
+                  style={styles.actionButton}
                 />
                 <PrimaryAction
                   small
@@ -239,7 +228,7 @@ export const RanchMapPanel: React.FC = () => {
                       locationId: selected.id,
                     })
                   }
-                  style={{flex: 1}}
+                  style={styles.actionButton}
                 />
               </View>
             </View>
@@ -256,12 +245,12 @@ export const RanchMapPanel: React.FC = () => {
               style={({pressed}) => [
                 styles.listItem,
                 selectedId === loc.id && styles.listItemActive,
-                pressed && {opacity: 0.9},
+                pressed && styles.listItemPressed,
               ]}>
               <View style={styles.listIcon}>
-                <Text style={{fontSize: 14}}>📍</Text>
+                <Text style={styles.listEmoji}>📍</Text>
               </View>
-              <View style={{flex: 1}}>
+              <View style={styles.listContent}>
                 <Text style={styles.listTitle}>{loc.name}</Text>
                 <Text style={styles.listSub}>{loc.country}</Text>
               </View>
@@ -293,73 +282,6 @@ const styles = StyleSheet.create({
     borderColor: palette.rim,
     backgroundColor: palette.surfaceSoft,
   },
-  flatMap: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#13163C',
-    overflow: 'hidden',
-  },
-  gridLineH: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(180, 190, 240, 0.08)',
-  },
-  gridLineV: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(180, 190, 240, 0.08)',
-  },
-  flatPin: {
-    position: 'absolute',
-    width: 32,
-    height: 36,
-    marginLeft: -16,
-    marginTop: -18,
-    borderRadius: rounding.pill,
-    backgroundColor: palette.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-  },
-  flatPinActive: {
-    width: 38,
-    height: 44,
-    marginLeft: -19,
-    marginTop: -22,
-    backgroundColor: palette.accentGlow,
-    borderColor: palette.accent,
-    shadowColor: palette.accent,
-    shadowOpacity: 0.7,
-    shadowRadius: 10,
-    shadowOffset: {width: 0, height: 0},
-    elevation: 8,
-  },
-  flatPinEmoji: {
-    fontSize: 14,
-  },
-  pin: {
-    width: 30,
-    height: 38,
-    backgroundColor: palette.accent,
-    borderRadius: rounding.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-  },
-  pinActive: {
-    width: 36,
-    height: 44,
-    backgroundColor: palette.accentGlow,
-    borderColor: palette.accent,
-  },
-  pinEmoji: {
-    fontSize: 14,
-  },
   controls: {
     position: 'absolute',
     right: 10,
@@ -375,6 +297,10 @@ const styles = StyleSheet.create({
     borderColor: palette.rimStrong,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  controlPressed: {
+    opacity: 0.8,
+    transform: [{scale: 0.95}],
   },
   controlText: {
     color: palette.accent,
@@ -394,6 +320,9 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: rounding.md,
+  },
+  selectedContent: {
+    flex: 1,
   },
   selectedTop: {
     flexDirection: 'row',
@@ -422,6 +351,9 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 8,
   },
+  actionButton: {
+    flex: 1,
+  },
   hint: {
     ...typography.caption,
     color: palette.textMuted,
@@ -444,6 +376,9 @@ const styles = StyleSheet.create({
   listItemActive: {
     borderColor: palette.accent,
   },
+  listItemPressed: {
+    opacity: 0.9,
+  },
   listIcon: {
     width: 32,
     height: 32,
@@ -451,6 +386,12 @@ const styles = StyleSheet.create({
     backgroundColor: palette.accentSoft,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  listEmoji: {
+    fontSize: 14,
+  },
+  listContent: {
+    flex: 1,
   },
   listTitle: {
     ...typography.body,
