@@ -33,13 +33,13 @@ target 'RanchJourneyBullBeyond' do
       # :ccache_enabled => true
     )
 
-    # Keep third-party RN C++ pods from failing archive builds when newer Xcode
-    # versions surface warnings that upstream pods compile with -Werror.
+    # Keep third-party RN C++ pods compatible with newer Xcode releases.
     pods_to_relax = ['Yoga', 'fmt', 'RCT-Folly']
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |build_config|
         build_config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios_version_supported
         build_config.build_settings['GCC_TREAT_WARNINGS_AS_ERRORS'] = 'NO' if pods_to_relax.include?(target.name)
+        build_config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17' if target.name == 'fmt'
       end
 
       next unless pods_to_relax.include?(target.name)
@@ -51,6 +51,20 @@ target 'RanchJourneyBullBeyond' do
         next unless flags.delete('-Werror')
 
         build_file.settings['COMPILER_FLAGS'] = flags.join(' ')
+      end
+    end
+
+    fmt_base = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'base.h')
+    if File.exist?(fmt_base)
+      content = File.read(fmt_base)
+      patched = content.gsub(
+        "#elif defined(__cpp_consteval)\n#  define FMT_USE_CONSTEVAL 1",
+        "#elif defined(__cpp_consteval)\n#  define FMT_USE_CONSTEVAL 0"
+      )
+
+      if patched != content
+        File.chmod(0644, fmt_base)
+        File.write(fmt_base, patched)
       end
     end
   end
