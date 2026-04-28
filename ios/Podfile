@@ -19,6 +19,7 @@ target 'RanchJourneyBullBeyond' do
 
   use_react_native!(
     :path => config[:reactNativePath],
+    :new_arch_enabled => false,
     # An absolute path to your application root.
     :app_path => "#{Pod::Config.instance.installation_root}/.."
   )
@@ -31,5 +32,26 @@ target 'RanchJourneyBullBeyond' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+
+    # Keep third-party RN C++ pods from failing archive builds when newer Xcode
+    # versions surface warnings that upstream pods compile with -Werror.
+    pods_to_relax = ['Yoga', 'fmt', 'RCT-Folly']
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |build_config|
+        build_config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios_version_supported
+        build_config.build_settings['GCC_TREAT_WARNINGS_AS_ERRORS'] = 'NO' if pods_to_relax.include?(target.name)
+      end
+
+      next unless pods_to_relax.include?(target.name)
+
+      target.source_build_phase.files.each do |build_file|
+        next unless build_file.settings && build_file.settings['COMPILER_FLAGS']
+
+        flags = build_file.settings['COMPILER_FLAGS'].split
+        next unless flags.delete('-Werror')
+
+        build_file.settings['COMPILER_FLAGS'] = flags.join(' ')
+      end
+    end
   end
 end
