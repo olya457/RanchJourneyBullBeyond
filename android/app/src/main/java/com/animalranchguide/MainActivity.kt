@@ -1,4 +1,4 @@
-package com.ranch.journey.bull.beyond
+package com.animalranchguide
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate

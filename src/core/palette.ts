@@ -1,5 +1,5 @@
 export const palette = {
-  backdrop: '#0E1030',
+  backdrop: '#5c62beff',
   backdropDeep: '#080A22',
   canvas: '#191B40',
   surface: '#1E2150',
